@@ -1610,6 +1610,10 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
     let animationShowing = false;
     let checkingInterval = null;
     let scheduleCheckInterval = null;
+    let animationPollInFlight = false;
+    let schedulePollInFlight = false;
+    let animationRetryAt = 0;
+    let scheduleRetryAt = 0;
     let lastCheckedActive = false;
     let animationTimeout = null;
     let displayTimer = null;
@@ -2031,14 +2035,43 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
         }
 
         console.log(
-            '[Feeder] Starting continuous check every 300ms for feeding animation...'
+            '[Feeder] Starting continuous feeding check...'
         );
 
         checkingInterval = setInterval(function () {
 
-            fetch('/api/feeder/animation')
+            if (
+                animationPollInFlight ||
+                Date.now() < animationRetryAt
+            ) {
+                return;
+            }
 
-                .then(r => r.json())
+            animationPollInFlight = true;
+
+            fetch('/api/feeder/animation', {
+                headers: { 'Accept': 'application/json' }
+            })
+
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error(
+                            'Animation endpoint returned HTTP ' +
+                            response.status
+                        );
+                    }
+
+                    const contentType =
+                        response.headers.get('content-type') || '';
+
+                    if (!contentType.includes('application/json')) {
+                        throw new Error(
+                            'Animation endpoint returned a non-JSON response'
+                        );
+                    }
+
+                    return response.json();
+                })
 
                 .then(function (data) {
 
@@ -2161,15 +2194,17 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
 
                 .catch(function (err) {
 
-                    // Silent fail so the animation remains running
-                    // even if one polling request fails.
+                    animationRetryAt = Date.now() + 1000;
                     console.warn(
                         '[Feeder] Animation polling error:',
                         err
                     );
+                })
+                .finally(function () {
+                    animationPollInFlight = false;
                 });
 
-        }, 300);
+        }, 1000);
     }
 
    // ============================================================
@@ -2183,8 +2218,37 @@ function startScheduleCheck() {
 
     scheduleCheckInterval = setInterval(function () {
 
-        fetch('/feeder/schedules/auto-check')
-            .then(r => r.json())
+        if (
+            schedulePollInFlight ||
+            Date.now() < scheduleRetryAt
+        ) {
+            return;
+        }
+
+        schedulePollInFlight = true;
+
+        fetch('/feeder/schedules/auto-check', {
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error(
+                        'Schedule check returned HTTP ' +
+                        response.status
+                    );
+                }
+
+                const contentType =
+                    response.headers.get('content-type') || '';
+
+                if (!contentType.includes('application/json')) {
+                    throw new Error(
+                        'Schedule check returned a non-JSON response'
+                    );
+                }
+
+                return response.json();
+            })
             .then(function (data) {
 
                 if (data.count > 0 && Array.isArray(data.triggered)) {
@@ -2267,11 +2331,15 @@ function startScheduleCheck() {
             })
             .catch(function (err) {
 
+                scheduleRetryAt = Date.now() + 5000;
                 console.error(
                     '[Feeder] Schedule check failed:',
                     err
                 );
 
+            })
+            .finally(function () {
+                schedulePollInFlight = false;
             });
 
     }, 2000);
