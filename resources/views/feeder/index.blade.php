@@ -1121,15 +1121,11 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                 const duration = parseInt(data.duration, 10) || 5;
                 const cage = parseInt(data.cage_number, 10) || 1;
 
-                // Same notification style as Manual Feed, but labeled Scheduled.
-                if (typeof notificationSystem !== 'undefined') {
-                    notificationSystem.feeder(
-                        '🍲 FEEDING NOW — Scheduled feeding started at Main Feeder (' +
-                        duration +
-                        ' sec)',
-                        '✅'
-                    );
-                }
+                notifyFeederBell(
+                    '🍲 FEEDING NOW — Scheduled feeding started at Main Feeder (' +
+                    duration +
+                    ' sec)'
+                );
                 playNotifSound('save');
                 if (typeof window.showFeedingAnimation === 'function') {
                     window.setFeedHistoryContext({
@@ -1356,6 +1352,26 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
         fill.setAttribute('height', h);
     }
 
+    function notifyFeederBell(message, retries = 20) {
+        if (
+            typeof notificationSystem !== 'undefined' &&
+            notificationSystem &&
+            typeof notificationSystem.feeder === 'function'
+        ) {
+            notificationSystem.feeder(message, '✅');
+            return;
+        }
+
+        if (retries > 0) {
+            setTimeout(function () {
+                notifyFeederBell(message, retries - 1);
+            }, 150);
+            return;
+        }
+
+        console.error('[Feeder] Notification system did not initialize.');
+    }
+
     function showDoneFeedingModal(cage, feedType = 'manual') {
         // ONE-SHOT GUARD: kahit tawagin ito ng polling hide path o ng safety
         // timeout, ISANG BESES LANG ito lalabas kada feeding cycle.
@@ -1369,11 +1385,12 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
             modal.style.display = 'flex';
             playNotifSound('save');
         }
-        // Bell entry — DONE FEEDING (once per feeding cycle).
-        // Manual and scheduled feeds use the same notification.
-        if (typeof notificationSystem !== 'undefined') {
-            notificationSystem.feeder('✅ DONE FEEDING — Feeding completed at Main Feeder', '✅');
-        }
+        const feedLabel = feedType === 'scheduled' ? 'Scheduled' : 'Manual';
+        notifyFeederBell(
+            '✅ DONE FEEDING — ' +
+            feedLabel +
+            ' feeding completed at Main Feeder'
+        );
     }
 
     window.closeDoneFeedingModal = function() {
@@ -2082,14 +2099,11 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
             scheduledAnimationEvents.add(eventKey);
         }
 
-        if (typeof notificationSystem !== 'undefined') {
-            notificationSystem.feeder(
-                '🍲 FEEDING NOW — Scheduled feeding started at Main Feeder (' +
-                duration +
-                ' sec)',
-                '✅'
-            );
-        }
+        notifyFeederBell(
+            '🍲 FEEDING NOW — Scheduled feeding started at Main Feeder (' +
+            duration +
+            ' sec)'
+        );
 
         playNotifSound('save');
         window.setFeedHistoryContext({
