@@ -518,11 +518,6 @@
                             <option value="3">Cage/Pen 3</option>
                             <option value="4">Cage/Pen 4</option>
                             <option value="5">Cage/Pen 5</option>
-                            <option value="6">Cage/Pen 6</option>
-                            <option value="7">Cage/Pen 7</option>
-                            <option value="8">Cage/Pen 8</option>
-                            <option value="9">Cage/Pen 9</option>
-                            <option value="10">Cage/Pen 10</option>
                         </select>
                     </div>
                     <div class="form-group">
