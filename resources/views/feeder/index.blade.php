@@ -476,7 +476,6 @@
             <div style="display:flex;justify-content:center;margin-top:0.5rem;">
                 <span id="food-level-pct" style="font-size:1.1rem;font-weight:800;color:#6d4c41;">--</span>
             </div>
-            <div id="food-level-updated" style="font-size:0.75rem;color:#a1887f;margin-top:0.25rem;text-align:right;">Waiting for sensor reading</div>
         </div>
 
         <!-- Next Feeding Card -->
@@ -1183,7 +1182,6 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
         const bar = document.getElementById('food-level-bar');
         const pct = document.getElementById('food-level-pct');
         const pill = document.getElementById('food-level-status-pill');
-        const updated = document.getElementById('food-level-updated');
 
         if (!bar) return;
 
@@ -1206,11 +1204,6 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                 pill.style.background = hasReading ? style.bg : '#efebe9';
                 pill.style.color = hasReading ? style.color : '#6d4c41';
                 pill.textContent = hasReading ? style.label : 'Waiting for sensor';
-            }
-            if (updated) {
-                updated.textContent = hasReading
-                    ? 'Updated ' + new Date(data.last_updated).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-                    : 'Waiting for sensor reading';
             }
         }
 
@@ -1623,6 +1616,7 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
     let currentCage = 1;
     let currentFeed = null;
     let pendingFeedContext = null;
+    let lastScheduledEventId = null;
 
     let animStartTime = null;   // actual animation/servo start time (ms)
     let animTotal = 1;          // feeding duration (seconds)
@@ -2053,6 +2047,11 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                         // ==================================================
                         // SERVO IS ACTIVE
                         // ==================================================
+                        const scheduledEventId =
+                            data.type === 'scheduled'
+                                ? (data.event_id || null)
+                                : null;
+
                         if (animationShowing) {
 
                             // Feed Now may have started the animation
@@ -2063,9 +2062,25 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                                 data.duration
                             );
 
+                            if (scheduledEventId) {
+                                lastScheduledEventId = scheduledEventId;
+                            }
+
                             lastCheckedActive = true;
 
-                        } else if (!lastCheckedActive) {
+                        } else if (
+                            scheduledEventId &&
+                            scheduledEventId === lastScheduledEventId
+                        ) {
+                            lastCheckedActive = true;
+
+                        } else if (
+                            !lastCheckedActive ||
+                            (
+                                scheduledEventId &&
+                                scheduledEventId !== lastScheduledEventId
+                            )
+                        ) {
 
                             // ==================================================
                             // SERVO OPENED - START ANIMATION
@@ -2082,6 +2097,10 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
 
                             const startedAt =
                                 data.started_at || null;
+
+                            if (scheduledEventId) {
+                                lastScheduledEventId = scheduledEventId;
+                            }
 
                             // Same FEEDING NOW notification for manual and
                             // scheduled feeds. Scheduled runs triggered by the
@@ -2177,6 +2196,24 @@ function startScheduleCheck() {
 
                     data.triggered.forEach(function (schedule) {
 
+                        const eventId =
+                            schedule.event_id ||
+                            (
+                                schedule.id && schedule.started_at
+                                    ? 'schedule_' +
+                                      schedule.id +
+                                      '_' +
+                                      schedule.started_at
+                                    : null
+                            );
+
+                        if (
+                            eventId &&
+                            eventId === lastScheduledEventId
+                        ) {
+                            return;
+                        }
+
                         const duration =
                             parseInt(schedule.amount, 10) || 5;
 
@@ -2205,6 +2242,10 @@ function startScheduleCheck() {
                         // Use the SAME existing animation function
                         // already used by Manual Feed.
                         if (typeof window.showFeedingAnimation === 'function') {
+                            if (eventId) {
+                                lastScheduledEventId = eventId;
+                            }
+
                             window.setFeedHistoryContext({
                                 type: 'scheduled',
                                 id: schedule.id,
@@ -2212,7 +2253,8 @@ function startScheduleCheck() {
                             });
                             window.showFeedingAnimation(
                                 duration,
-                                cage
+                                cage,
+                                schedule.started_at || null
                             );
                         } else {
                             console.error(
@@ -2324,7 +2366,8 @@ function startScheduleCheck() {
     // ============================================================
     window.showFeedingAnimation = function (
         duration,
-        cage
+        cage,
+        startedAt
     ) {
 
         console.log(
@@ -2336,7 +2379,8 @@ function startScheduleCheck() {
 
         runAnimation(
             duration,
-            cage
+            cage,
+            startedAt
         );
     };
 
