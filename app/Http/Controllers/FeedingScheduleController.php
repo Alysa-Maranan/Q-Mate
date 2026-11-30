@@ -86,7 +86,7 @@ class FeedingScheduleController extends Controller
         // Auto-create daily feeding schedules if they don't exist
         $this->ensureDailySchedulesExist();
 
-        $animationSchedules = FeedingSchedule::where('enabled', true)
+        $animationSchedules = FeedingSchedule::where('enabled', '=', \DB::raw('TRUE'))
             ->get(['id', 'time', 'days', 'amount', 'cage_number'])
             ->map(static function (FeedingSchedule $schedule) {
                 return [
