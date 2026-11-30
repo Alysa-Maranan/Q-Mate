@@ -326,6 +326,11 @@ class FeederScheduleSettingsTest extends TestCase
             'amount' => 8,
         ]);
 
+        $this->get('/feeder')
+            ->assertOk()
+            ->assertSee('"time":"14:35","days":[],"amount":8,"cage":1', false)
+            ->assertSee('startLocalScheduledAnimationCheck();', false);
+
         \Illuminate\Support\Carbon::setTestNow(
             \Illuminate\Support\Carbon::parse('2026-10-13 14:35:00', config('app.timezone'))
         );

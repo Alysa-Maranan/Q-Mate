@@ -86,6 +86,19 @@ class FeedingScheduleController extends Controller
         // Auto-create daily feeding schedules if they don't exist
         $this->ensureDailySchedulesExist();
 
+        $animationSchedules = FeedingSchedule::where('enabled', true)
+            ->get(['id', 'time', 'days', 'amount', 'cage_number'])
+            ->map(static function (FeedingSchedule $schedule) {
+                return [
+                    'id' => $schedule->id,
+                    'time' => substr((string) $schedule->time, 0, 8),
+                    'days' => $schedule->days ?? [],
+                    'amount' => (int) ($schedule->amount ?? 5),
+                    'cage' => (int) ($schedule->cage_number ?? 1),
+                ];
+            })
+            ->values();
+
         $feedHistory = FeedHistory::select('id', 'feed_type', 'feed_brand', 'duration', 'status', 'fed_at', 'cage_number')
             ->latest('fed_at')
             ->limit(10)
@@ -146,7 +159,7 @@ class FeedingScheduleController extends Controller
             $feedTimesWithLabels[$time] = $label;
         }
 
-        return view('feeder.index', compact('feedHistory', 'feedBrand', 'nextFeeding', 'fedToday', 'fedThisWeek', 'currentQuailBreed', 'currentBreeds', 'feedTimes', 'feedTimesWithLabels', 'scheduledFeedingEnabled'));
+        return view('feeder.index', compact('feedHistory', 'feedBrand', 'nextFeeding', 'fedToday', 'fedThisWeek', 'currentQuailBreed', 'currentBreeds', 'feedTimes', 'feedTimesWithLabels', 'scheduledFeedingEnabled', 'animationSchedules'));
     }
 
     /**

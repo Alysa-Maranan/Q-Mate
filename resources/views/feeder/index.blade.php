@@ -1607,6 +1607,8 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
 
 <script>
 (function () {
+    const animationSchedules = @json($animationSchedules);
+    const scheduledFeedingEnabled = @json($scheduledFeedingEnabled);
     let animationShowing = false;
     let checkingInterval = null;
     let scheduleCheckInterval = null;
@@ -1620,7 +1622,7 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
     let currentCage = 1;
     let currentFeed = null;
     let pendingFeedContext = null;
-    let lastScheduledEventId = null;
+    const scheduledAnimationEvents = new Set();
 
     let animStartTime = null;   // actual animation/servo start time (ms)
     let animTotal = 1;          // feeding duration (seconds)
@@ -2025,6 +2027,129 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
         });
     }
 
+    function scheduledOccurrenceKey(schedule, startedAt) {
+        if (!schedule || !schedule.id) {
+            return schedule && schedule.event_id
+                ? String(schedule.event_id)
+                : null;
+        }
+
+        const configuredSchedule = animationSchedules.find(function (item) {
+            return String(item.id) === String(schedule.id);
+        });
+        const scheduleTime = String(
+            schedule.time || (configuredSchedule && configuredSchedule.time) || ''
+        ).slice(0, 5);
+        const occurrenceDate = startedAt
+            ? new Date(startedAt)
+            : new Date();
+
+        if (!scheduleTime || isNaN(occurrenceDate.getTime())) {
+            return schedule.event_id ? String(schedule.event_id) : null;
+        }
+
+        const dateKey =
+            occurrenceDate.getFullYear() +
+            '-' +
+            String(occurrenceDate.getMonth() + 1).padStart(2, '0') +
+            '-' +
+            String(occurrenceDate.getDate()).padStart(2, '0');
+
+        return String(schedule.id) + '_' + dateKey + '_' + scheduleTime;
+    }
+
+    function startScheduledAnimation(schedule, startedAt) {
+        if (animationShowing) {
+            return false;
+        }
+
+        if (typeof window.showFeedingAnimation !== 'function') {
+            console.error('[Feeder] showFeedingAnimation() is not available.');
+            return false;
+        }
+
+        const eventKey = scheduledOccurrenceKey(schedule, startedAt);
+        if (eventKey && scheduledAnimationEvents.has(eventKey)) {
+            return false;
+        }
+
+        const duration =
+            parseInt(schedule.amount != null ? schedule.amount : schedule.duration, 10) || 5;
+        const cage =
+            parseInt(schedule.cage || schedule.cage_number, 10) || 1;
+
+        if (eventKey) {
+            scheduledAnimationEvents.add(eventKey);
+        }
+
+        if (typeof notificationSystem !== 'undefined') {
+            notificationSystem.feeder(
+                '🍲 FEEDING NOW — Scheduled feeding started at Main Feeder (' +
+                duration +
+                ' sec)',
+                '✅'
+            );
+        }
+
+        playNotifSound('save');
+        window.setFeedHistoryContext({
+            type: 'scheduled',
+            id: schedule.id || schedule.feed_id,
+            commandId: schedule.command_id || null
+        });
+        window.showFeedingAnimation(duration, cage, startedAt || null);
+        return true;
+    }
+
+    function startLocalScheduledAnimationCheck() {
+        if (!scheduledFeedingEnabled || !Array.isArray(animationSchedules)) {
+            return;
+        }
+
+        let previousCheckAt = new Date();
+        const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+        setInterval(function () {
+            const now = new Date();
+            const previous = previousCheckAt;
+            previousCheckAt = now;
+
+            animationSchedules.forEach(function (schedule) {
+                if (!schedule.time) {
+                    return;
+                }
+
+                const days = Array.isArray(schedule.days) ? schedule.days : [];
+                const today = weekdays[now.getDay()];
+                if (
+                    days.length > 0 &&
+                    !days.some(day => String(day).toLowerCase().slice(0, 3) === today)
+                ) {
+                    return;
+                }
+
+                const parts = String(schedule.time).slice(0, 5).split(':');
+                const scheduledAt = new Date(now);
+                scheduledAt.setHours(
+                    parseInt(parts[0], 10),
+                    parseInt(parts[1], 10),
+                    0,
+                    0
+                );
+
+                if (
+                    scheduledAt <= previous ||
+                    scheduledAt > now ||
+                    now - scheduledAt > 3 * 60 * 1000
+                ) {
+                    return;
+                }
+
+                startScheduledAnimation(schedule, scheduledAt.toISOString());
+            });
+        }, 1000);
+    }
+
     // ============================================================
     // CONTINUOUS FEEDING CHECK
     // ============================================================
@@ -2080,11 +2205,6 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                         // ==================================================
                         // SERVO IS ACTIVE
                         // ==================================================
-                        const scheduledEventId =
-                            data.type === 'scheduled'
-                                ? (data.event_id || null)
-                                : null;
-
                         if (animationShowing) {
 
                             // Feed Now may have started the animation
@@ -2095,25 +2215,27 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                                 data.duration
                             );
 
-                            if (scheduledEventId) {
-                                lastScheduledEventId = scheduledEventId;
-                            }
+                            lastCheckedActive = true;
+
+                        } else if (data.type === 'scheduled') {
+                            const schedule =
+                                animationSchedules.find(function (item) {
+                                    return String(item.id) ===
+                                        String(data.feed_id || data.id);
+                                }) || {};
+
+                            startScheduledAnimation({
+                                ...schedule,
+                                id: data.feed_id || data.id,
+                                event_id: data.event_id,
+                                amount: data.duration,
+                                cage: data.cage,
+                                command_id: data.command_id
+                            }, data.started_at || null);
 
                             lastCheckedActive = true;
 
-                        } else if (
-                            scheduledEventId &&
-                            scheduledEventId === lastScheduledEventId
-                        ) {
-                            lastCheckedActive = true;
-
-                        } else if (
-                            !lastCheckedActive ||
-                            (
-                                scheduledEventId &&
-                                scheduledEventId !== lastScheduledEventId
-                            )
-                        ) {
+                        } else if (!lastCheckedActive) {
 
                             // ==================================================
                             // SERVO OPENED - START ANIMATION
@@ -2131,13 +2253,9 @@ document.getElementById('manualFeedForm')?.addEventListener('submit', function(e
                             const startedAt =
                                 data.started_at || null;
 
-                            if (scheduledEventId) {
-                                lastScheduledEventId = scheduledEventId;
-                            }
-
                             // Same FEEDING NOW notification for manual and
-                            // scheduled feeds. Scheduled runs triggered by the
-                            // backend scheduler arrive through this poll.
+                            // scheduled feeds. Scheduled runs use the same
+                            // animation above, even without hardware.
                             if (
                                 typeof notificationSystem !==
                                 'undefined'
@@ -2259,72 +2377,10 @@ function startScheduleCheck() {
                     );
 
                     data.triggered.forEach(function (schedule) {
-
-                        const eventId =
-                            schedule.event_id ||
-                            (
-                                schedule.id && schedule.started_at
-                                    ? 'schedule_' +
-                                      schedule.id +
-                                      '_' +
-                                      schedule.started_at
-                                    : null
-                            );
-
-                        if (
-                            eventId &&
-                            eventId === lastScheduledEventId
-                        ) {
-                            return;
-                        }
-
-                        const duration =
-                            parseInt(schedule.amount, 10) || 5;
-
-                        const cage =
-                            parseInt(schedule.cage, 10) || 1;
-
-                        // Same notification style as Manual Feed.
-                        if (typeof notificationSystem !== 'undefined') {
-                            notificationSystem.feeder(
-                                '🍲 FEEDING NOW — Scheduled feeding started at Main Feeder (' +
-                                duration +
-                                ' sec)',
-                                '✅'
-                            );
-                        }
-
-                        playNotifSound('save');
-
-                        console.log(
-                            '[Feeder] Starting scheduled animation:',
-                            duration,
-                            'seconds, cage',
-                            cage
+                        startScheduledAnimation(
+                            schedule,
+                            schedule.started_at || null
                         );
-
-                        // Use the SAME existing animation function
-                        // already used by Manual Feed.
-                        if (typeof window.showFeedingAnimation === 'function') {
-                            if (eventId) {
-                                lastScheduledEventId = eventId;
-                            }
-
-                            window.setFeedHistoryContext({
-                                type: 'scheduled',
-                                id: schedule.id,
-                                commandId: schedule.command_id || null
-                            });
-                            window.showFeedingAnimation(
-                                duration,
-                                cage,
-                                schedule.started_at || null
-                            );
-                        } else {
-                            console.error(
-                                '[Feeder] showFeedingAnimation() is not available.'
-                            );
-                        }
                     });
                 }
 
@@ -2459,6 +2515,7 @@ function startScheduleCheck() {
     // ============================================================
     // INITIALIZE
     // ============================================================
+    startLocalScheduledAnimationCheck();
     startContinuousCheck();
     startScheduleCheck();
 
