@@ -9,8 +9,8 @@
 // WIFI/API CONFIGURATION
 // ==================================================
 
-const char* WIFI_SSID = "Converge_2.4GHz_314F";
-const char* WIFI_PASSWORD = "R52K2AcP";
+const char* WIFI_SSID = "GFiber_DD529";
+const char* WIFI_PASSWORD = "CA853854";
 
 // LIVE Q-MATE RENDER SERVER
 const char* API_BASE_URL = "https://q-mate.onrender.com/api";
@@ -29,8 +29,8 @@ unsigned long lastSensorUpload = 0;
 #define DHT_PIN   D6
 #define DHT_TYPE  DHT22
 
-#define TRIG_PIN  D7
-#define ECHO_PIN  D2
+#define TRIG_PIN  D1
+#define ECHO_PIN  D7
 
 // ==================================================
 // SERVO POSITION

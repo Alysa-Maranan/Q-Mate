@@ -264,6 +264,9 @@ class FeedHistoryRecordingTest extends TestCase
     public function test_backend_scheduler_runs_once_and_records_simulation_without_browser(): void
     {
         $now = now();
+        // Freeze the clock so the generated schedule event_id is deterministic.
+        \Illuminate\Support\Carbon::setTestNow($now);
+
         DB::table('farm_settings')->insert([
             ['key' => 'scheduled_feeding_enabled', 'value' => '1', 'created_at' => $now, 'updated_at' => $now],
             ['key' => 'feed_time_morning', 'value' => $now->copy()->subHours(3)->format('H:i'), 'created_at' => $now, 'updated_at' => $now],
