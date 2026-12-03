@@ -151,6 +151,22 @@ class FeedHistoryRecordingTest extends TestCase
         $this->assertFalse($recorder->completeScheduled($schedule));
         $this->assertSame(80, (int) FoodLevel::getCurrent()->level);
 
+        $foodLevelNotices = collect(
+            app(NotificationFeedController::class)->feed()->getData(true)['items']
+        )->where('title', 'Food Level Decreased');
+
+        $this->assertCount(2, $foodLevelNotices);
+        $this->assertSame(
+            'Food level decreased by 10% after manual feeding.',
+            $foodLevelNotices->firstWhere('key', 'food_level_decreased_' .
+                FeedHistory::where('feed_type', 'manual')->value('id'))['message']
+        );
+        $this->assertSame(
+            'Food level decreased by 10% after scheduled feeding.',
+            $foodLevelNotices->firstWhere('key', 'food_level_decreased_' .
+                FeedHistory::where('feed_type', 'scheduled')->value('id'))['message']
+        );
+
         $this->postJson('/api/food-level', [
             'source' => 'ultrasonic',
             'level' => 100,

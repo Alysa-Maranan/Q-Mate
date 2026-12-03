@@ -387,6 +387,24 @@ class NotificationFeedController extends Controller
                     '_ts' => $doneTs,
                     'url' => '/feeder',
                 ]);
+
+                if (
+                    FoodLevel::hardcodedModeEnabled()
+                    && in_array($history->status, ['completed', 'simulated'], true)
+                    && $history->created_at
+                    && $history->created_at->greaterThanOrEqualTo(now()->subHours(5))
+                ) {
+                    $items->push([
+                        'key' => 'food_level_decreased_' . $history->id,
+                        'category' => 'feeder',
+                        'icon' => '📉',
+                        'title' => 'Food Level Decreased',
+                        'message' => 'Food level decreased by 10% after scheduled feeding.',
+                        'time' => $history->created_at->format('M j, Y g:i A'),
+                        '_ts' => $history->created_at->timestamp,
+                        'url' => '/feeder',
+                    ]);
+                }
             });
 
             $recentManual = FeedHistory::where('status', 'completed')
@@ -410,6 +428,23 @@ class NotificationFeedController extends Controller
                         '_ts' => $ts,
                         'url' => '/feeder',
                     ]);
+
+                    if (
+                        FoodLevel::hardcodedModeEnabled()
+                        && $h->created_at
+                        && $h->created_at->greaterThanOrEqualTo(now()->subHours(5))
+                    ) {
+                        $items->push([
+                            'key' => 'food_level_decreased_' . $h->id,
+                            'category' => 'feeder',
+                            'icon' => '📉',
+                            'title' => 'Food Level Decreased',
+                            'message' => 'Food level decreased by 10% after manual feeding.',
+                            'time' => $h->created_at->format('M j, Y g:i A'),
+                            '_ts' => $h->created_at->timestamp,
+                            'url' => '/feeder',
+                        ]);
+                    }
             });
         } catch (\Throwable $e) {
             \Log::warning('Notification feed [done feeding]: ' . $e->getMessage());
