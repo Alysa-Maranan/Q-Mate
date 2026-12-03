@@ -6,6 +6,7 @@ use App\Http\Controllers\NotificationFeedController;
 use App\Models\FeedHistory;
 use App\Models\FeederCommand;
 use App\Models\FeedingSchedule;
+use App\Models\FoodLevel;
 use App\Models\ManualFeed;
 use App\Services\FeedHistoryRecorder;
 use Illuminate\Support\Facades\Artisan;
@@ -79,6 +80,15 @@ class FeedHistoryRecordingTest extends TestCase
             $table->timestamp('fed_at');
             $table->timestamps();
         });
+
+        Schema::create('food_levels', function (Blueprint $table) {
+            $table->id();
+            $table->integer('level')->default(100);
+            $table->integer('distance')->nullable();
+            $table->string('status')->default('normal');
+            $table->timestamp('last_updated')->nullable();
+            $table->timestamps();
+        });
     }
 
     protected function tearDown(): void
@@ -88,6 +98,7 @@ class FeedHistoryRecordingTest extends TestCase
         Schema::dropIfExists('feeder_commands');
         Schema::dropIfExists('feeding_schedules');
         Schema::dropIfExists('manual_feeds');
+        Schema::dropIfExists('food_levels');
         Schema::dropIfExists('farm_settings');
 
         parent::tearDown();
@@ -122,6 +133,32 @@ class FeedHistoryRecordingTest extends TestCase
             'feed_type' => 'manual',
             'status' => 'completed',
         ]);
+    }
+
+    public function test_manual_and_scheduled_feeds_each_consume_ten_percent_once(): void
+    {
+        $recorder = app(FeedHistoryRecorder::class);
+        $manualFeed = $this->manualFeed();
+
+        $this->assertTrue($recorder->completeManual($manualFeed));
+        $this->assertSame(90, (int) FoodLevel::getCurrent()->level);
+        $this->assertFalse($recorder->completeManual($manualFeed));
+        $this->assertSame(90, (int) FoodLevel::getCurrent()->level);
+
+        $schedule = $this->feedingSchedule();
+        $this->assertTrue($recorder->completeScheduled($schedule));
+        $this->assertSame(80, (int) FoodLevel::getCurrent()->level);
+        $this->assertFalse($recorder->completeScheduled($schedule));
+        $this->assertSame(80, (int) FoodLevel::getCurrent()->level);
+
+        $this->postJson('/api/food-level', [
+            'source' => 'ultrasonic',
+            'level' => 100,
+        ])->assertOk()->assertJson([
+            'ignored' => true,
+            'level' => 80,
+        ]);
+        $this->assertSame(80, (int) FoodLevel::getCurrent()->level);
     }
 
     public function test_simulated_feed_history_status_is_supported_by_migration(): void

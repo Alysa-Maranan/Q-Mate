@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\FeedHistory;
 use App\Models\FeederCommand;
 use App\Models\FeedingSchedule;
+use App\Models\FoodLevel;
 use App\Models\ManualFeed;
 use Illuminate\Support\Facades\DB;
 
@@ -44,6 +45,11 @@ class FeedHistoryRecorder
                 'status' => 'completed',
                 'fed_at' => $completedAt,
             ]);
+
+            // Hardcoded food level: -10% for every successful manual feed.
+            if (FoodLevel::hardcodedModeEnabled()) {
+                FoodLevel::consumeForFeeding();
+            }
 
             return true;
         });
@@ -170,5 +176,15 @@ class FeedHistoryRecorder
             'status' => $status,
             'fed_at' => $startedAt,
         ]);
+
+        // Hardcoded food level: -10% for every scheduled feed that actually
+        // ran (completed) or was counted as a software run (simulated).
+        // Failed feeds must not consume any food.
+        if (
+            FoodLevel::hardcodedModeEnabled()
+            && in_array($status, ['completed', 'simulated'], true)
+        ) {
+            FoodLevel::consumeForFeeding();
+        }
     }
 }

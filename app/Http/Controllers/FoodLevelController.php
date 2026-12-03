@@ -28,6 +28,28 @@ class FoodLevelController extends Controller
         $distance = $validated['distance'] ?? null;
         $level = $validated['level'] ?? null;
 
+        // Hardcoded mode: the WEMOS/ultrasonic sensor is unreliable, so sensor
+        // readings must never overwrite the feeding-based food level.
+        if (FoodLevel::hardcodedModeEnabled()) {
+            $foodLevel = FoodLevel::getCurrent();
+
+            Log::info('Food level sensor update ignored (hardcoded mode)', [
+                'source' => $source,
+                'distance' => $distance,
+                'level_input' => $level,
+                'level' => $foodLevel->level,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'ignored' => true,
+                'level' => $foodLevel->level,
+                'distance' => $foodLevel->distance,
+                'status' => $foodLevel->status,
+                'message' => $foodLevel->getStatusMessage(),
+            ]);
+        }
+
         if ($source === 'buzzer' || ($hasDetected && $distance === null && $level === null)) {
             // Buzzer input only reports food presence, not percent.
             $foodLevel = FoodLevel::updateFromBuzzer($validated['detected'] ?? false);

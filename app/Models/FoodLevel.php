@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
 
 class FoodLevel extends Model
 {
@@ -22,6 +23,20 @@ class FoodLevel extends Model
     const FULL_DISTANCE_CM  = 5;   // <-- DISTANCE kapag PUNO (may pagkain)
     const EMPTY_DISTANCE_CM = 45;  // <-- DISTANCE kapag WALANG LAMAN (ibaba)
 
+    // =================================================
+    // HARDCODED FOOD LEVEL
+    // =================================================
+    // Hindi na nagre-respond ang WEMOS/ultrasonic sensor, kaya manual
+    // nating binabawasan ang level: 100% baseline, -10% kada feeding.
+    // I-set sa false kapag gumana na ulit ang sensor.
+    const HARDCODED_MODE             = true;
+    const BASELINE_LEVEL             = 100;
+    const FEED_CONSUMPTION_PERCENT   = 10;
+
+    // Sentinel value for the distance column so we can tell that the stored
+    // level already belongs to hardcoded mode (and must not be reset again).
+    const HARDCODED_DISTANCE_MARKER  = -1;
+
     protected $fillable = [
         'level',
         'distance',
@@ -34,20 +49,92 @@ class FoodLevel extends Model
     ];
 
     /**
+     * Hardcoded mode ba? Kapag true, ang sensor updates ay binabalewala
+     * at ang level ay galing lang sa feeding deduction.
+     */
+    public static function hardcodedModeEnabled(): bool
+    {
+        return self::HARDCODED_MODE;
+    }
+
+    /**
      * Get the current food level (singleton pattern - only one record)
      */
     public static function getCurrent(): self
     {
         $record = self::first();
         if (!$record) {
-            // Return empty record without saving to database
+            // Return baseline record without saving to database
             return new self([
-                'level' => 0,
-                'status' => 'empty',
+                'level' => self::hardcodedModeEnabled() ? self::BASELINE_LEVEL : 0,
+                'status' => self::hardcodedModeEnabled() ? 'normal' : 'empty',
                 'last_updated' => null,
             ]);
         }
+
+        // In hardcoded mode, any record that was not written by the hardcoded
+        // logic (old ultrasonic value, seeder value, etc.) is reset to the
+        // 100% baseline exactly once, then tracked by the sentinel distance.
+        if (
+            self::hardcodedModeEnabled()
+            && (int) $record->distance !== self::HARDCODED_DISTANCE_MARKER
+        ) {
+            return self::storeLevel(self::BASELINE_LEVEL);
+        }
+
         return $record;
+    }
+
+    /**
+     * Bawas ng 10% kada matagumpay na feeding (manual o scheduled).
+     */
+    public static function consumeForFeeding(int $percent = self::FEED_CONSUMPTION_PERCENT): self
+    {
+        // Tests sometimes run without the food_levels table; just no-op.
+        if (!Schema::hasTable('food_levels')) {
+            return new self([
+                'level' => self::BASELINE_LEVEL,
+                'status' => 'normal',
+                'last_updated' => null,
+            ]);
+        }
+
+        $current = self::getCurrent();
+        $level = $current->exists ? (int) $current->level : self::BASELINE_LEVEL;
+
+        return self::storeLevel($level - max(0, $percent));
+    }
+
+    /**
+     * Save the level and keep status in sync.
+     */
+    private static function storeLevel(int $level): self
+    {
+        $level = max(0, min(100, $level));
+
+        $status = 'normal';
+        if ($level <= 0) {
+            $status = 'empty';
+        } elseif ($level <= 10) {
+            $status = 'low';
+        }
+
+        $data = [
+            'level' => $level,
+            'distance' => self::hardcodedModeEnabled()
+                ? self::HARDCODED_DISTANCE_MARKER
+                : null,
+            'status' => $status,
+            'last_updated' => now(),
+        ];
+
+        $foodLevel = self::first();
+        if ($foodLevel) {
+            $foodLevel->update($data);
+            return $foodLevel;
+        }
+
+        return self::create($data);
     }
 
     /**
